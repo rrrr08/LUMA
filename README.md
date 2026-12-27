@@ -1,139 +1,70 @@
-# ⚡ PRISM — Multimodal Page-to-API Engine
+# PRISM
 
-A high-performance monorepo platform that dynamically turns any public structured website page into a live, cached REST API using Playwright crawling, GPT-4o Vision visual analysis, and safe sandboxed code execution.
+Give PRISM the address of a public web page and it builds a REST API for the data on it.
 
----
+![PRISM home page, with a box to paste a URL](docs/screenshot.png)
 
-## 🚀 Key Features
+**[Live site](https://luma-web-topaz.vercel.app)**
 
-* **Visual & Markup Crawler (Playwright)**: Renders JS-heavy sites, filters out tracking scripts/ads, extracts titles/screenshot snapshots, and compiles clean DOM structures.
-* **Multimodal Schema Analysis (GPT-4o)**: Visual inspection of layout nodes and structure maps to propose a JSON schema with confidence indicators.
-* **Resilient Parsing Generator (Codex/GPT-4o)**: Instantly writes custom BeautifulSoup and lxml parser code dynamically based on the verified schema.
-* **Restricted Subprocess Sandbox**: Validates custom parser scripts using static AST rules (banning dangerous modules/cmd operations) and executes them in isolated process environments with custom namespace restrictions.
-* **Dynamic API Gateway**: Intercepts requests, validates X-API-KEY parameters, enforces rate limit filters, reads/writes Redis caches, and serves custom JSON outputs.
-* **Advanced Features Integrated (New)**:
-  * **Proxy Rotation & Geo-Bypassing**: Route crawler requests through simulated residential proxies to bypass geographical content restrictions.
-  * **Dynamic Gateway Parameters**: Automatically compiles parameterized scrapers dynamically based on incoming API query string arguments, segregating Redis cache keys by parameter hash to avoid collisions.
-  * **Webhooks for Data Drift**: Background cache refresh schedules automatically identify content drift and trigger async webhook payloads with retry backoffs.
-  * **Interactive Point-and-Click Selector**: Overlay visual bounding boxes scaled against screenshots to map target elements directly to schema configurations.
-  * **Direct CSV & Google Sheets Integrations**: Appends updates directly into mock Google Sheets worksheets and yields instantly downloadable CSV formatted reports.
-  * **Dynamic Usage & Billing Console**:
-    * **Plan Recommender**: Interactive slider-based cost estimation mapping expected monthly load to ideal tiers.
-    * **Per-Endpoint Consumption Charts**: Visual breakdowns of request workload distribution across generated scrapers.
-    * **Persistent Invoice Logs**: Automatic database invoice logs on upgrades with simulated PDF-receipt downloads and promo code discounts.
-    * **Usage Alerting**: Customizable email and Slack webhook alerts for quota thresholds.
-    * **Razorpay Payment Integration**: Secure gateway plan upgrades using Razorpay Checkout, backend HMAC-SHA256 signature validation, and database invoice generation (with mock sandbox fallback).
+## How it works
 
----
+1. **Crawl.** Playwright opens the page, so sites that need JavaScript work, and saves a cleaned-up DOM and a screenshot.
+2. **Find the schema.** A vision model (GPT-4o by default, or Claude) looks at both and proposes the fields, each with a confidence score. You can correct them by clicking elements on the screenshot.
+3. **Write the parser.** The model writes a BeautifulSoup parser for that schema.
+4. **Check and run it.** The code is scanned for unsafe calls, then run in a separate process with limited built-ins and a 5 second timeout.
+5. **Serve it.** Requests need an API key, are rate limited, and are cached in Redis. A background job refreshes the data and can call a webhook when it changes.
 
-## 📁 Folder Structure
+## What's real and what's simulated
 
-Follows standard Next.js App Router and FastAPI production guidelines:
+| Feature | Status |
+|---|---|
+| Crawling, schema detection, parser generation, API serving | Works; needs an AI provider key. Without one, sample data is returned |
+| Webhooks | Works, with retries and increasing delays |
+| CSV export | Works |
+| Crawling through a proxy | Works if you supply a proxy server |
+| Razorpay payments | Works with your Razorpay keys; otherwise uses mock orders |
+| Google Sheets sync | Simulated: the sync is only logged |
 
-```
-root/
-├── apps/
-│   ├── web/               # Next.js App Router Frontend (Typescript, CSS variables)
-│   └── api/               # FastAPI Backend Service (SQLAlchemy, Pydantic V2, pytest)
-├── packages/              # Shared configurations
-└── infra/                 # Docker, Kubernetes configurations
-```
+**Sandbox limits:** the checks reduce the risk of running generated code, but they are not a security boundary. A memory limit is in the settings but isn't enforced yet. Running parsers in locked-down containers would be the next step.
 
----
+## Stack
 
-## 🛠️ Quick Start
+Next.js and TypeScript · FastAPI, SQLAlchemy and Celery · PostgreSQL · Redis · Playwright
 
-### 1. Prerequisites
-Ensure you have the following installed on your system:
-* Node.js (version 18 or above)
-* Python (version 3.10 or above)
-* `uv` Package Manager (recommended for speed)
-* Docker (for PostgreSQL & Redis container hosting)
+## Run it locally
 
-### 2. Infrastructure Setup (PostgreSQL + Redis)
-Start the Postgres and Redis storage services in the background:
+You need Node.js 18+, Python 3.10+, [uv](https://docs.astral.sh/uv/) and Docker.
+
 ```bash
-docker-compose up -d
+docker-compose up -d        # PostgreSQL and Redis
+
+cd apps/api
+uv venv
+uv pip install -r requirements.txt
+uv run --python .venv python -m playwright install chromium
+uv run --python .venv python -m uvicorn app.main:app --reload --port 8000
 ```
 
-### 3. Backend Setup (FastAPI)
-1. Navigate to the api directory:
-   ```bash
-   cd apps/api
-   ```
-2. Setup virtual environment:
-   ```bash
-   uv venv
-   ```
-3. Install dependencies:
-   ```bash
-   uv pip install -r requirements.txt
-   ```
-4. Run the development server:
-   ```bash
-   .venv\Scripts\python -m uvicorn app.main:app --reload --port 8000
-   ```
-   * *Swagger documentation will be available at:* `http://localhost:8000/docs`
+In a second terminal:
 
-### 4. Running Backend Tests
-Execute the unit and integration test suite:
 ```bash
-uv run --python .venv python -m pytest
+cd apps/web
+npm install
+npm run dev                 # http://localhost:3000
 ```
 
-### 5. Frontend Setup (Next.js)
-1. Navigate to the web directory:
-   ```bash
-   cd apps/web
-   ```
-2. Install packages:
-   ```bash
-   npm install
-   ```
-3. Launch development server:
-   ```bash
-   npm run dev
-   ```
-   * *Dashboard console will be available at:* `http://localhost:3000`
+Put settings in `apps/api/.env`:
 
-### 6. Razorpay Payment Gateway Configuration (Optional)
-To enable live subscription payments:
-1. Retrieve API test keys from your Razorpay Dashboard.
-2. Append them to `apps/api/.env`:
-   ```env
-   RAZORPAY_KEY_ID=your_key_id
-   RAZORPAY_KEY_SECRET=your_key_secret
-   ```
-*Note: If these settings are omitted, the platform automatically runs in a Sandbox Mock Mode, bypassing the overlay modal to facilitate full upgrade verification and invoice generation during local development.*
+| Variable | Purpose |
+|---|---|
+| `AI_PROVIDER` | `openai` (default), `anthropic` or `openai_compatible` |
+| `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` | Key for that provider |
+| `JWT_SECRET_KEY` | Signs login tokens |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Optional, for payments |
+| `PROXY_SERVER`, `PROXY_USERNAME`, `PROXY_PASSWORD` | Optional, for proxied crawling |
 
----
+API docs are at `http://localhost:8000/docs`. Run the tests from `apps/api` with `uv run --python .venv python -m pytest`.
 
-## 🚢 Deployment & Production Operations
+## Deploy
 
-The codebase includes production-ready container definitions, automated platform configuration templates, and Kubernetes manifests:
-
-* **Docker Compose**: Quickly boot the full stack locally or on a single VM using [docker-compose.yml](file:///e:/open-ai/docker-compose.yml).
-* **Render (Backend & Databases)**: Spin up PostgreSQL, Redis, FastAPI, and Celery background workers automatically via the unified [render.yaml](file:///e:/open-ai/render.yaml) blueprint.
-* **Vercel (Next.js Frontend)**: Direct zero-configuration deployment for the Next.js UI app inside `apps/web`.
-* **Kubernetes Orchestration**: Production-grade manifests located in [infra/kubernetes/](file:///e:/open-ai/infra/kubernetes):
-  * [postgres.yaml](file:///e:/open-ai/infra/kubernetes/postgres.yaml) - Persistent storage for metadata.
-  * [redis.yaml](file:///e:/open-ai/infra/kubernetes/redis.yaml) - Task queue broker and cache engine.
-  * [secrets.yaml](file:///e:/open-ai/infra/kubernetes/secrets.yaml) - External configuration and secret mounts.
-  * [api.yaml](file:///e:/open-ai/infra/kubernetes/api.yaml) - Multi-replica stateless API Gateway with HPA & PDB.
-  * [worker.yaml](file:///e:/open-ai/infra/kubernetes/worker.yaml) - Dynamic Celery scraping worker pool.
-  * [scheduler.yaml](file:///e:/open-ai/infra/kubernetes/scheduler.yaml) - Single-replica periodic beat emitter.
-  * [web.yaml](file:///e:/open-ai/infra/kubernetes/web.yaml) - Multi-replica Next.js web console with HPA & PDB.
-  * [ingress.yaml](file:///e:/open-ai/infra/kubernetes/ingress.yaml) - Nginx ingress rules for SSL and routing.
-
-For a complete step-by-step production rollout plan, configuration catalog, and diagnostic checklists, see the [Prism Deployment Guide](file:///C:/Users/ASUS/.gemini/antigravity-ide/brain/3926b5de-e306-4e37-9fa2-73359ec527fe/deployment_guide.md).
-
----
-
-## 🔒 Security & Sandboxing Guards
-
-1. **AST Check Validation**:
-   Bans calls to `eval()`, `exec()`, `open()`, and blocks imports targeting `os`, `sys`, `subprocess`, `socket`, `shutil`, `importlib`.
-2. **SSRF Blocking Middleware**:
-   DNS lookup pre-validation blocks requests navigating to loopback networks or internal VPC ranges.
-3. **Subprocess Isolation**:
-   Scraper parsing execution runs inside a Process Pool Executor bounded by timeout limits (max 5.0 seconds) and memory parameters (max 256MB).
+[render.yaml](render.yaml) sets up the API, workers, PostgreSQL and Redis on Render. The web app in `apps/web` deploys to Vercel. Kubernetes manifests are in [infra/kubernetes](infra/kubernetes).
